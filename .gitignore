@@ -1,0 +1,22 @@
+# Python
+__pycache__/
+*.py[cod]
+
+# Virtual environment
+.venv/
+venv/
+
+# Database lokal
+untungin.db
+*.db
+
+# Sistem operasi
+.DS_Store
+Thumbs.db
+
+# File sementara editor
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
