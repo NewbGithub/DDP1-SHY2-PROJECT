@@ -1,0 +1,6 @@
+# Dependensi proyek Untungin
+# Catatan: sqlite3 sudah termasuk pustaka standar Python, tidak perlu dipasang.
+
+streamlit>=1.40.0
+pandas>=2.2.0
+plotly>=5.24.0
