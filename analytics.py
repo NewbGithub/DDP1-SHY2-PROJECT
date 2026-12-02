@@ -202,12 +202,50 @@ def build_trend_dataframe(
     Output:
         DataFrame dengan kolom ``TREND_COLUMNS``:
         ``periode``, ``pemasukan``, ``biaya``, ``laba_bersih``.
-
-    TODO:
-        - Kelompokkan tanggal sesuai periode (hari/minggu/bulan).
-        - Jumlahkan nominal per jenis transaksi.
-        - Hitung ``laba_bersih`` untuk setiap kelompok.
-        - Urutkan berdasarkan ``periode``.
     """
-    # Kerangka: fungsi ini akan diisi pada tahap agregasi data.
-    raise NotImplementedError("build_trend_dataframe belum diimplementasikan.")
+    if period not in PERIODS:
+        raise ValueError(f"Periode tidak valid: {period}")
+    if data.empty:
+        return pd.DataFrame(columns=TREND_COLUMNS)
+
+    trend = data.copy()
+
+    trend["date"] = pd.to_datetime(trend["date"], errors="coerce")
+    trend = trend.dropna(subset=["date"])
+
+    if trend.empty:
+        return pd.DataFrame(columns=TREND_COLUMNS)
+
+    if period == PERIOD_DAILY:
+        trend["periode"] = trend["date"].dt.strftime("%Y-%m-%d")
+
+    elif period == PERIOD_WEEKLY:
+        trend["periode"] = (
+            trend["date"]
+            - pd.to_timedelta(trend["date"].dt.weekday, unit="D")
+        ).dt.strftime("%Y-%m-%d")
+
+    else:
+        trend["periode"] = trend["date"].dt.strftime("%Y-%m")
+
+    trend["pemasukan"] = trend["amount"].where(
+        trend["tx_type"] == TX_TYPE_INCOME, 0
+    )
+
+    trend["biaya"] = trend["amount"].where(
+        trend["tx_type"] == TX_TYPE_EXPENSE, 0
+    )
+
+    result = (
+        trend.groupby("periode")[["pemasukan", "biaya"]]
+        .sum()
+        .reset_index()
+    )
+
+    result["laba_bersih"] = (
+        result["pemasukan"] - result["biaya"]
+    )
+
+    result = result.sort_values("periode").reset_index(drop=True)
+
+    return result[TREND_COLUMNS]
