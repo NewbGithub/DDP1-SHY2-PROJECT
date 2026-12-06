@@ -1,0 +1,10 @@
+# Simpan file ini di dalam folder bernama ".streamlit" (pakai titik di depan),
+# di folder utama proyek, sejajar dengan app.py.
+
+[theme]
+base = "light"
+primaryColor = "#5A3626"             # tombol & pill aktif (cokelat logo)
+backgroundColor = "#EFE9DA"          # latar krem
+secondaryBackgroundColor = "#FBF8F0" # kartu & sidebar
+textColor = "#4A2C1E"
+font = "'Frank Ruhl Libre':https://fonts.googleapis.com/css2?family=Frank+Ruhl+Libre:wght@400;500;700&display=swap"
