@@ -141,8 +141,13 @@ def terapkan_tema_grafik(figure) -> None:
 
 @st.cache_resource
 def siapkan_database() -> bool:
-    """Membuat tabel dan mengisi data contoh (hanya jika masih kosong)."""
-    with closing(database.get_connection()) as koneksi:
+    """Menyiapkan database utama (kosong) dan database demo (terisi contoh)."""
+    # Database utama: hanya skema, tanpa data contoh.
+    with closing(database.get_connection(database.DB_PATH)) as koneksi:
+        database.init_db(koneksi)
+
+    # Database demo: skema + 24 transaksi contoh (hanya jika masih kosong).
+    with closing(database.get_connection(database.DEMO_DB_PATH)) as koneksi:
         database.init_db(koneksi)
         database.seed_example_data(koneksi)
     return True
@@ -161,6 +166,12 @@ hari_ini = date.today()
 with st.sidebar:
     st.markdown("## Untungin")
     st.caption("Pencatat untung-rugi usaha kecil")
+    mode_demo = st.toggle("Mode Demo (Data Contoh)", value=False)
+    if mode_demo:
+        st.caption(
+            "Mode demo memakai database contoh terpisah. "
+            "Data asli Anda tetap aman dan tidak berubah."
+        )
     label_usaha = st.selectbox(
         "Jenis Usaha", [BUSINESS_LABELS[jenis] for jenis in BUSINESS_TYPES]
     )
@@ -174,6 +185,8 @@ with st.sidebar:
         )
         or analytics.PERIOD_DAILY  # kalau pilihan dilepas, kembali ke Harian
     )
+
+active_db = database.DEMO_DB_PATH if mode_demo else database.DB_PATH
 
 st.title(f"Untung atau rugi {FRASA_JUDUL[periode]}?")
 st.caption(f"{label_usaha} · {format_tanggal(hari_ini)}")
@@ -200,7 +213,7 @@ with kolom_kiri:
     )
     jenis_tx = next(k for k, v in TX_TYPE_LABELS.items() if v == label_jenis)
 
-    with closing(database.get_connection()) as koneksi:
+    with closing(database.get_connection(active_db)) as koneksi:
         pilihan_kategori = database.get_categories(koneksi, jenis_usaha, jenis_tx)
 
     with st.form("form_transaksi", clear_on_submit=True):
@@ -230,7 +243,7 @@ with kolom_kiri:
                     business_type=jenis_usaha,
                     note=catatan.strip(),
                 )
-                with closing(database.get_connection()) as koneksi:
+                with closing(database.get_connection(active_db)) as koneksi:
                     database.save_transaction(koneksi, transaksi)
                 st.toast("Transaksi tersimpan.")
             except ValueError as galat:  # mis. nominal 0
@@ -242,7 +255,7 @@ with kolom_kiri:
             tambah = st.form_submit_button("Tambah")
         if tambah:
             try:
-                with closing(database.get_connection()) as koneksi:
+                with closing(database.get_connection(active_db)) as koneksi:
                     database.add_custom_category(
                         koneksi, jenis_usaha, jenis_tx, nama_baru
                     )
@@ -252,7 +265,7 @@ with kolom_kiri:
                 st.error(str(galat))
 
 # ----- Data dibaca SETELAH form, supaya transaksi baru langsung ikut dihitung -----
-with closing(database.get_connection()) as koneksi:
+with closing(database.get_connection(active_db)) as koneksi:
     baris = database.get_transactions(koneksi, business_type=jenis_usaha)
 data = analytics.transactions_to_dataframe(baris)
 ringkasan = analytics.get_period_summary(data, periode)
@@ -332,3 +345,114 @@ with kolom_kanan:
             }
         )
         st.dataframe(tampil, hide_index=True, width="stretch")
+
+    # ----- Kelola transaksi: edit dan hapus -----
+    with st.expander("Kelola Transaksi (Edit / Hapus)", expanded=False):
+        if not baris:
+            st.info("Belum ada transaksi untuk diedit atau dihapus.")
+        else:
+            id_terpilih = st.selectbox(
+                "Pilih transaksi",
+                [r["id"] for r in baris],
+                format_func=lambda i: next(
+                    f"#{r['id']} — {format_tanggal(date.fromisoformat(r['date']))} | "
+                    f"{TX_TYPE_LABELS.get(r['tx_type'], r['tx_type'])} | "
+                    f"{r['category']} | {format_rupiah(r['amount'])}"
+                    for r in baris
+                    if r["id"] == i
+                ),
+                key="transaksi_dikelola",
+            )
+            transaksi_lama = next(r for r in baris if r["id"] == id_terpilih)
+
+            label_jenis_edit = (
+                st.pills(
+                    "Jenis",
+                    [TX_TYPE_LABELS[t] for t in TX_TYPES],
+                    default=TX_TYPE_LABELS[transaksi_lama["tx_type"]],
+                    selection_mode="single",
+                    key=f"edit_jenis_{id_terpilih}",
+                )
+                or TX_TYPE_LABELS[transaksi_lama["tx_type"]]
+            )
+            jenis_edit = next(
+                k for k, v in TX_TYPE_LABELS.items() if v == label_jenis_edit
+            )
+
+            with closing(database.get_connection(active_db)) as koneksi:
+                pilihan_kategori_edit = database.get_categories(
+                    koneksi, jenis_usaha, jenis_edit
+                )
+
+            kategori_lama = transaksi_lama["category"]
+            if kategori_lama not in pilihan_kategori_edit:
+                pilihan_kategori_edit = [kategori_lama, *pilihan_kategori_edit]
+
+            kategori_edit = st.selectbox(
+                "Kategori",
+                pilihan_kategori_edit,
+                index=pilihan_kategori_edit.index(kategori_lama),
+                key=f"edit_kategori_{id_terpilih}_{jenis_edit}",
+            )
+            tanggal_edit = st.date_input(
+                "Tanggal",
+                value=date.fromisoformat(transaksi_lama["date"]),
+                key=f"edit_tanggal_{id_terpilih}",
+            )
+            nominal_edit = st.number_input(
+                "Nominal (Rp)",
+                min_value=0,
+                step=1000,
+                value=int(transaksi_lama["amount"]),
+                key=f"edit_nominal_{id_terpilih}",
+            )
+            catatan_edit = st.text_input(
+                "Catatan (opsional)",
+                value=transaksi_lama["note"],
+                key=f"edit_catatan_{id_terpilih}",
+            )
+
+            if st.button(
+                "Simpan Perubahan",
+                type="primary",
+                key=f"simpan_edit_{id_terpilih}",
+            ):
+                try:
+                    transaksi_baru = Transaction(
+                        date=tanggal_edit,
+                        tx_type=jenis_edit,
+                        category=kategori_edit,
+                        amount=int(nominal_edit),
+                        business_type=jenis_usaha,
+                        note=catatan_edit.strip(),
+                        id=id_terpilih,
+                    )
+                    with closing(database.get_connection(active_db)) as koneksi:
+                        berhasil = database.update_transaction(
+                            koneksi, id_terpilih, transaksi_baru
+                        )
+                    if berhasil:
+                        st.session_state["pesan_singkat"] = "Transaksi diperbarui."
+                        st.rerun()
+                    else:
+                        st.error("Transaksi tidak ditemukan. Mungkin sudah dihapus.")
+                except ValueError as galat:
+                    st.error(str(galat))
+
+            st.divider()
+            konfirmasi_hapus = st.checkbox(
+                "Konfirmasi hapus transaksi ini",
+                key=f"konfirmasi_hapus_{id_terpilih}",
+            )
+            if st.button(
+                "Hapus Transaksi",
+                key=f"hapus_{id_terpilih}",
+                disabled=not konfirmasi_hapus,
+            ):
+                with closing(database.get_connection(active_db)) as koneksi:
+                    berhasil = database.delete_transaction(koneksi, id_terpilih)
+                if berhasil:
+                    st.session_state["pesan_singkat"] = "Transaksi dihapus."
+                    st.rerun()
+                else:
+                    st.error("Transaksi tidak ditemukan. Mungkin sudah dihapus.")

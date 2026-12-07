@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import sqlite3
 from datetime import date, timedelta
+from pathlib import Path
 from typing import Optional
 
 from models import (
@@ -19,7 +20,13 @@ from models import (
     Transaction,
 )
 
+# Nama berkas database utama (dipertahankan untuk kompatibilitas).
 DB_NAME = "untungin.db"
+
+# Lokasi absolut agar konsisten walau aplikasi dijalankan dari folder lain.
+FOLDER_PROYEK = Path(__file__).resolve().parent
+DB_PATH = FOLDER_PROYEK / DB_NAME
+DEMO_DB_PATH = FOLDER_PROYEK / "untungin_demo.db"
 
 SCHEMA_TRANSACTIONS = """
 CREATE TABLE IF NOT EXISTS transactions (
@@ -54,11 +61,13 @@ CREATE INDEX IF NOT EXISTS idx_transactions_business_type
 """
 
 
-def get_connection(db_path: str = DB_NAME) -> sqlite3.Connection:
+def get_connection(db_path: str | Path = DB_PATH) -> sqlite3.Connection:
     """Membuka koneksi ke database SQLite.
 
     Parameter:
-        db_path: Lokasi file database. Default ``untungin.db`` di folder proyek.
+        db_path: Lokasi file database. Default ``DB_PATH`` (``untungin.db``) di
+            folder proyek. Bisa diisi ``DEMO_DB_PATH`` untuk mode demo atau
+            ``":memory:"`` untuk pengujian.
 
     Output:
         Objek ``sqlite3.Connection`` dengan ``row_factory`` berupa ``sqlite3.Row``.
@@ -160,6 +169,50 @@ def get_transactions(
     cursor = connection.execute(query, params)
     columns = [column[0] for column in cursor.description]
     return [dict(zip(columns, row)) for row in cursor.fetchall()]
+
+
+def update_transaction(
+    connection: sqlite3.Connection,
+    transaction_id: int,
+    transaction: Transaction,
+) -> bool:
+    """Memperbarui satu transaksi yang sudah ada berdasarkan ID.
+
+    Parameter:
+        connection: Koneksi SQLite.
+        transaction_id: ID transaksi yang akan diperbarui.
+        transaction: Objek ``Transaction`` berisi nilai baru. Validasi yang
+            sama dengan :func:`save_transaction` tetap dijalankan.
+
+    Output:
+        ``True`` jika ada baris yang diperbarui, ``False`` jika ID tidak
+        ditemukan.
+
+    Raises:
+        ValueError: Jika data transaksi baru tidak valid.
+    """
+    transaction.validate()
+
+    cursor = connection.execute(
+        """
+        UPDATE transactions
+        SET date = ?, tx_type = ?, category = ?, amount = ?, note = ?,
+            business_type = ?
+        WHERE id = ?
+        """,
+        (
+            transaction.date.isoformat(),
+            transaction.tx_type,
+            transaction.category,
+            transaction.amount,
+            transaction.note,
+            transaction.business_type,
+            transaction_id,
+        ),
+    )
+    connection.commit()
+
+    return cursor.rowcount > 0
 
 
 def delete_transaction(connection: sqlite3.Connection, transaction_id: int) -> bool:
