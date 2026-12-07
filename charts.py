@@ -62,5 +62,10 @@ def create_trend_chart(
         hovermode="x unified",
         legend_title_text="Keterangan",
         template="plotly_white",
+        separators=",.",
+        yaxis={
+            "tickprefix": "Rp",
+            "tickformat": ",.0f",
+        },
     )
     return figure
